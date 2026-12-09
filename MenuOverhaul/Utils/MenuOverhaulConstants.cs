@@ -4,9 +4,9 @@ namespace MenuOverhaul.Utils
     {
         internal static class Plugin
         {
-            public const string Guid = "com.zzzNIKOzzz.menuoverhaul";
+            public const string Guid = "zzzNIKOzzz.MenuOverhaul";
             public const string Name = "MenuOverhaul";
-            public const string Version = "1.0.0";
+            public const string Version = "2.0.0";
         }
 
         internal static class Reflection
@@ -85,6 +85,13 @@ namespace MenuOverhaul.Utils
             public const string PlayerLevelIconPrefabPath = "Common UI/Common UI/InventoryScreen/Overall Panel/LeftSide/CharacterPanel/Level Panel/Level Icon";
             public const string BottomFieldNicknameAndKarmaSourcePath = "Common UI/Common UI/InventoryScreen/Overall Panel/LeftSide/CharacterPanel/PlayerModelView/BottomField/NicknameAndKarma";
             public const string BottomFieldExperienceSourcePath = "Common UI/Common UI/InventoryScreen/Overall Panel/LeftSide/CharacterPanel/PlayerModelView/BottomField/Experience";
+
+        }
+
+        internal static class Prestige
+        {
+            public const string PrestigeSourcePath = "Common UI/Common UI/InventoryScreen/Overall Panel/LeftSide/CharacterPanel/Prestige";
+            public const string PrestigeTargetParentPath = "Common UI/Common UI/MenuScreen";
         }
 
         internal static class BottomFieldUi

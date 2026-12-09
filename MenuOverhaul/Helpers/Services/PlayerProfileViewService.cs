@@ -11,6 +11,8 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
 
 namespace MenuOverhaul.Helpers.Services
 {
@@ -95,12 +97,33 @@ namespace MenuOverhaul.Helpers.Services
             _profileSettingsSubscribed = false;
         }
 
+        private static Il2CppSystem.Action<int, int> _onExperienceChangedDelegate;
         public static void SubscribeToCharacterLevelUpEvent()
         {
             if (_experienceEventsSubscribed) return;
             if (_currentProfile != null && _currentProfile.Info != null)
             {
-                _currentProfile.Info.OnExperienceChanged += new Action<int, int>(OnExperienceChanged);
+                var handler = new System.Action<int, int>(OnExperienceChanged);
+                _onExperienceChangedDelegate = DelegateSupport.ConvertDelegate<Il2CppSystem.Action<int, int>>(handler);
+
+                var klass = Il2CppClassPointerStore<ProfileInfo>.NativeClassPtr;
+                var addMethod = IL2CPP.il2cpp_class_get_method_from_name(klass, "add_OnExperienceChanged", 1);
+
+                if (addMethod != IntPtr.Zero)
+                {
+                    unsafe
+                    {
+                        void** args = stackalloc void*[1];
+                        args[0] = (void*)_onExperienceChangedDelegate.Pointer;
+                        IntPtr exc = IntPtr.Zero;
+                        IL2CPP.il2cpp_runtime_invoke(addMethod, _currentProfile.Info.Pointer, args, ref exc);
+                    }
+                }
+                else
+                {
+                    MenuDiagnosticsLogger.Error(LogSubsystem.Profile, "Не удалось найти метод add_OnExperienceChanged в ProfileInfo.");
+                }
+
                 _experienceEventsSubscribed = true;
             }
         }
@@ -108,9 +131,21 @@ namespace MenuOverhaul.Helpers.Services
         public static void UnsubscribeFromCharacterLevelUpEvent()
         {
             if (!_experienceEventsSubscribed) return;
-            if (_currentProfile != null && _currentProfile.Info != null)
+            if (_currentProfile != null && _currentProfile.Info != null && _onExperienceChangedDelegate != null)
             {
-                _currentProfile.Info.OnExperienceChanged -= new Action<int, int>(OnExperienceChanged);
+                var klass = Il2CppClassPointerStore<ProfileInfo>.NativeClassPtr;
+                var removeMethod = IL2CPP.il2cpp_class_get_method_from_name(klass, "remove_OnExperienceChanged", 1);
+
+                if (removeMethod != IntPtr.Zero)
+                {
+                    unsafe
+                    {
+                        void** args = stackalloc void*[1];
+                        args[0] = (void*)_onExperienceChangedDelegate.Pointer;
+                        IntPtr exc = IntPtr.Zero;
+                        IL2CPP.il2cpp_runtime_invoke(removeMethod, _currentProfile.Info.Pointer, args, ref exc);
+                    }
+                }
                 _experienceEventsSubscribed = false;
             }
         }
@@ -173,6 +208,8 @@ namespace MenuOverhaul.Helpers.Services
         private static float GetPreviewSupersampleFactor() => PlayerProfileTransformController.GetPreviewSupersampleFactor();
         private static void UpdateBottomFieldScale() => PlayerProfileTransformController.UpdateBottomFieldScale(ClonedPlayerModelView);
 
+        private static GameObject _cachedPlayerModelViewPrefab;
+
         private static async Task AddPlayerModel()
         {
             if (_menuPlayerCreated && ClonedPlayerModelView != null)
@@ -182,7 +219,20 @@ namespace MenuOverhaul.Helpers.Services
             }
             if (_menuPlayerCreated) _menuPlayerCreated = false;
 
-            GameObject playerModelViewPrefab = GameObject.Find(MenuOverhaulConstants.PlayerModel.PlayerModelViewPrefabPath);
+            if (_cachedPlayerModelViewPrefab == null)
+            {
+                _cachedPlayerModelViewPrefab = GameObject.Find(MenuOverhaulConstants.PlayerModel.PlayerModelViewPrefabPath);
+                if (_cachedPlayerModelViewPrefab == null)
+                {
+                    var allViews = Resources.FindObjectsOfTypeAll<PlayerModelView>();
+                    if (allViews != null && allViews.Length > 0)
+                    {
+                        _cachedPlayerModelViewPrefab = allViews[0].gameObject;
+                    }
+                }
+            }
+
+            GameObject playerModelViewPrefab = _cachedPlayerModelViewPrefab;
             GameObject menuScreenParent = GameObject.Find(MenuOverhaulConstants.MenuScreen.ScenePath);
 
             if (playerModelViewPrefab == null || menuScreenParent == null) return;
@@ -217,9 +267,10 @@ namespace MenuOverhaul.Helpers.Services
 
                 MenuOverhaulUpdater.ExecuteOnMainThread(() =>
                 {
-                    AdjustInnerPlayerModelPosition(ClonedPlayerModelView);
                     ConfigurePreviewRenderQuality(ClonedPlayerModelView);
                 });
+
+                _ = AdjustInnerPlayerModelPositionAsync(ClonedPlayerModelView);
             }
         }
 
@@ -252,18 +303,6 @@ namespace MenuOverhaul.Helpers.Services
             {
                 UpdateCameraPosition();
                 UpdateCameraRotation();
-
-                PrismEffects prismEffects = cameraTransform.GetComponent<PrismEffects>();
-                if (prismEffects != null)
-                {
-                    prismEffects.toneValues = new Vector3(7f, 1.25f, 1.25f);
-                    prismEffects.exposureUpperLimit = 0.55f;
-                    prismEffects.useExposure = true;
-                }
-                else
-                {
-                    MenuDiagnosticsLogger.Warning(LogSubsystem.Profile, "ConfigurePlayerModelVisuals - Компонент PrismEffects не найден в Camera_inventory.");
-                }
             }
             else
             {
@@ -683,13 +722,38 @@ namespace MenuOverhaul.Helpers.Services
             PlayerProfileTransformController.AdjustInnerPlayerModelPosition(modelInstance);
         }
 
+        private static async Task AdjustInnerPlayerModelPositionAsync(GameObject modelInstance)
+        {
+            if (modelInstance == null) return;
+
+            Transform playerMvObject = modelInstance.transform.Find(MenuOverhaulConstants.PlayerModel.RootPath);
+            if (playerMvObject == null) return;
+
+            Transform innerModelTransform = playerMvObject.Find(MenuOverhaulConstants.PlayerModel.MenuPlayerName);
+
+            int attempts = 0;
+            while (innerModelTransform == null && attempts < 20)
+            {
+                await Task.Delay(50);
+                if (modelInstance == null) return;
+
+                playerMvObject = modelInstance.transform.Find(MenuOverhaulConstants.PlayerModel.RootPath);
+                if (playerMvObject != null)
+                {
+                    innerModelTransform = playerMvObject.Find(MenuOverhaulConstants.PlayerModel.MenuPlayerName);
+                }
+                attempts++;
+            }
+
+            if (innerModelTransform != null)
+            {
+                innerModelTransform.localPosition = new Vector3(0f, -1.1f, 5f);
+            }
+        }
+
         private static async Task RefreshPlayerModel()
         {
-            if (ClonedPlayerModelView == null)
-            {
-                MenuDiagnosticsLogger.Warning(LogSubsystem.Profile, "RefreshPlayerModel - clonedPlayerModelView имеет значение null. Невозможно обновить.");
-                return;
-            }
+            if (ClonedPlayerModelView == null) return;
 
             PlayerModelView playerModelViewScript = ClonedPlayerModelView.GetComponentInChildren<PlayerModelView>();
             if (playerModelViewScript != null)
@@ -701,7 +765,7 @@ namespace MenuOverhaul.Helpers.Services
                     var pos = new Il2CppSystem.Nullable<UnityEngine.Vector3>();
                     await playerModelViewScript.Show(_currentProfile, inv, null, 0f, pos, Settings.EnableDefaultPlayerAnimation.Value);
 
-                    AdjustInnerPlayerModelPosition(ClonedPlayerModelView);
+                    _ = AdjustInnerPlayerModelPositionAsync(ClonedPlayerModelView);
                     UpdateCameraPosition();
                     UpdateCameraRotation();
                     ConfigurePreviewRenderQuality(ClonedPlayerModelView);
@@ -730,6 +794,15 @@ namespace MenuOverhaul.Helpers.Services
             UpdateCameraRotation();
             BottomFieldPositionChanged();
             UpdateTextColors();
+        }
+        private static FieldInfo GetDelegateField(Type type, string primaryName, string fallbackName = null)
+        {
+            var field = type.GetField(primaryName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (field == null && fallbackName != null)
+            {
+                field = type.GetField(fallbackName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            }
+            return field;
         }
     }
 }

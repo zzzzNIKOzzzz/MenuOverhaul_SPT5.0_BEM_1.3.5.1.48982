@@ -64,7 +64,6 @@ namespace MenuOverhaul.Helpers
         private static void ConfigureMainLightAccent(Light light)
         {
             if (light == null) return;
-            // ИЗМЕНЕНО: Убрали .Value
             light.color = Settings.AccentColor;
         }
 
@@ -79,7 +78,6 @@ namespace MenuOverhaul.Helpers
         {
             if (mainLightAccentComponent != null)
             {
-                // ИЗМЕНЕНО: Убрали .Value
                 mainLightAccentComponent.color = Settings.AccentColor;
             }
         }

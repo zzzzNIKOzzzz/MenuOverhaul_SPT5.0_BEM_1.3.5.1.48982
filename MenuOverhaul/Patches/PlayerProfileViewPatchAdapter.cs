@@ -25,7 +25,6 @@ namespace MenuOverhaul.Patches
                     return;
                 }
 
-                // Вызываем новый синхронный метод
                 PlayerProfileViewService.ApplyMainMenuProfileView();
             }
             catch (Exception e)

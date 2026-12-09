@@ -1,5 +1,4 @@
 using UnityEngine;
-using MenuOverhaul.Infrastructure.Diagnostics;
 using MenuOverhaul.Helpers.Services;
 using MenuOverhaul.Utils;
 
@@ -28,6 +27,11 @@ namespace MenuOverhaul.Helpers
             IsMainMenuActive = true;
             if (PlayerProfileViewService.ClonedPlayerModelView != null)
             {
+                GameObject menuScreenObj = GameObject.Find(MenuOverhaulConstants.MenuScreen.ScenePath);
+                if (menuScreenObj != null)
+                {
+                    PlayerProfileViewService.ClonedPlayerModelView.transform.SetParent(menuScreenObj.transform, false);
+                }
                 PlayerProfileViewService.ClonedPlayerModelView.SetActive(true);
             }
         }

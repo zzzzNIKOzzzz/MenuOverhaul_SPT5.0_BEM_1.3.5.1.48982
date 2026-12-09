@@ -4,40 +4,49 @@ using MenuOverhaul.Helpers.Services;
 using MenuOverhaul.Infrastructure.Diagnostics;
 using MenuOverhaul.Utils;
 using System;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
+using System.Reflection;
 
 namespace MenuOverhaul.Infrastructure.Lifecycle
 {
     internal static class MenuLifecycleCoordinator
     {
-        private enum ScreenPolicy
-        {
-            MainMenu,
-            HideAll
-        }
+        private enum ScreenPolicy { MainMenu, HideAll }
 
         private static bool _screenSubscribed;
         private static bool _layoutSettingsSubscribed;
         private static bool _profileSettingsSubscribed;
         private static bool _experienceSubscribed;
-
         private static bool _handlingScreenChange;
         private static bool _hasQueuedScreenChange;
         private static EEftScreenType _queuedScreenType;
         private static readonly object ScreenChangeLock = new object();
         private static bool _isShuttingDown;
+        private static Il2CppSystem.Action<EEftScreenType> _onScreenChangedDelegate;
 
         public static void EnsureScreenSubscription()
         {
             if (_screenSubscribed) return;
-
             EftScreenManager singleton = EftScreenManager.Instance;
-            if (singleton == null)
-            {
-                MenuDiagnosticsLogger.Warning(LogSubsystem.Lifecycle, "Подписка на экран отложена; EftScreenManager.Instance имеет значение null.");
-                return;
-            }
+            if (singleton == null) return;
 
-            singleton.OnScreenChanged += new Action<EEftScreenType>(OnScreenChanged);
+            var handler = new System.Action<EEftScreenType>(OnScreenChanged);
+            _onScreenChangedDelegate = DelegateSupport.ConvertDelegate<Il2CppSystem.Action<EEftScreenType>>(handler);
+
+            var klass = Il2CppClassPointerStore<ScreenManager<EEftScreenType>>.NativeClassPtr;
+            var addMethod = IL2CPP.il2cpp_class_get_method_from_name(klass, "add_OnScreenChanged", 1);
+
+            if (addMethod != IntPtr.Zero)
+            {
+                unsafe
+                {
+                    void** args = stackalloc void*[1];
+                    args[0] = (void*)_onScreenChangedDelegate.Pointer;
+                    IntPtr exc = IntPtr.Zero;
+                    IL2CPP.il2cpp_runtime_invoke(addMethod, singleton.Pointer, args, ref exc);
+                }
+            }
             _screenSubscribed = true;
         }
 
@@ -76,9 +85,21 @@ namespace MenuOverhaul.Infrastructure.Lifecycle
             if (_screenSubscribed)
             {
                 EftScreenManager singleton = EftScreenManager.Instance;
-                if (singleton != null)
+                if (singleton != null && _onScreenChangedDelegate != null)
                 {
-                    singleton.OnScreenChanged -= new Action<EEftScreenType>(OnScreenChanged);
+                    var klass = Il2CppClassPointerStore<ScreenManager<EEftScreenType>>.NativeClassPtr;
+                    var removeMethod = IL2CPP.il2cpp_class_get_method_from_name(klass, "remove_OnScreenChanged", 1);
+
+                    if (removeMethod != IntPtr.Zero)
+                    {
+                        unsafe
+                        {
+                            void** args = stackalloc void*[1];
+                            args[0] = (void*)_onScreenChangedDelegate.Pointer;
+                            IntPtr exc = IntPtr.Zero;
+                            IL2CPP.il2cpp_runtime_invoke(removeMethod, singleton.Pointer, args, ref exc);
+                        }
+                    }
                 }
                 _screenSubscribed = false;
             }
@@ -107,7 +128,6 @@ namespace MenuOverhaul.Infrastructure.Lifecycle
         private static void OnScreenChanged(EEftScreenType screenType)
         {
             if (_isShuttingDown) return;
-            if (GameStateUtility.IsInGame()) return;
 
             lock (ScreenChangeLock)
             {
@@ -143,43 +163,24 @@ namespace MenuOverhaul.Infrastructure.Lifecycle
             }
             catch (System.Exception ex)
             {
-                lock (ScreenChangeLock)
-                {
-                    _handlingScreenChange = false;
-                }
+                lock (ScreenChangeLock) { _handlingScreenChange = false; }
                 MenuDiagnosticsLogger.Error(LogSubsystem.Lifecycle, $"Ошибка обработчика смены экрана: {ex}");
             }
         }
 
         private static void ApplyScreenPolicy(EEftScreenType screenType)
         {
-            if (GameStateUtility.IsInGame())
-            {
-                MenuScreenVisibilityPolicy.HideCustomElements();
-                return;
-            }
-
             ScreenPolicy policy = ResolvePolicy(screenType);
             switch (policy)
             {
-                case ScreenPolicy.MainMenu:
-                    MenuScreenVisibilityPolicy.ShowCustomElements();
-                    break;
-                default:
-                    MenuScreenVisibilityPolicy.HideCustomElements();
-                    break;
+                case ScreenPolicy.MainMenu: MenuScreenVisibilityPolicy.ShowCustomElements(); break;
+                default: MenuScreenVisibilityPolicy.HideCustomElements(); break;
             }
         }
 
         private static ScreenPolicy ResolvePolicy(EEftScreenType screenType)
         {
-            switch (screenType)
-            {
-                case EEftScreenType.MainMenu:
-                    return ScreenPolicy.MainMenu;
-                default:
-                    return ScreenPolicy.HideAll;
-            }
+            return screenType == EEftScreenType.MainMenu ? ScreenPolicy.MainMenu : ScreenPolicy.HideAll;
         }
     }
 }
